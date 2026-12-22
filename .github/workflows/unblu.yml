@@ -1,8 +1,8 @@
-# Builds the fork, and publishes the update site for a version tag such as 13.6.0.95291-unblu-02:
-#   git tag 13.6.0.95291-unblu-02 && git push origin 13.6.0.95291-unblu-02
-# Every version gets its own folder on the gh-pages branch, which never changes once it is published:
-#   https://unblu.github.io/sonarlint-eclipse/13.6.0.95291-unblu-02/
-# Settings > Pages > Source has to be "Deploy from a branch", gh-pages, / (root).
+# Builds the fork, and publishes the update site for a version tag such as 13.6.0.95291-unblu-03:
+#   git tag 13.6.0.95291-unblu-03 && git push origin 13.6.0.95291-unblu-03
+# The files of the update site are the assets of the GitHub release, so its download address is the update site:
+#   https://github.com/unblu/sonarlint-eclipse/releases/download/13.6.0.95291-unblu-03/
+# GitHub Pages can't be used, because SonarSource disabled it for forks.
 name: Unblu
 
 on:
@@ -74,35 +74,27 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     permissions:
-      contents: write # pushes to gh-pages and creates the release
+      contents: write # creates the release
     env:
       TAG: ${{ github.ref_name }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: update-site
           path: update-site
-      - name: Publish into its own folder on gh-pages
+      - name: Put all files of the update site into one folder, as a release has no subfolders
         run: |
-          if git fetch --depth 1 origin gh-pages:gh-pages; then
-            git worktree add pages gh-pages
-          else
-            git worktree add --orphan -b gh-pages pages
-          fi
-          if [ -e "pages/$TAG" ]; then
-            echo "::error::$TAG is already published, published versions never change"
+          mkdir assets
+          cp update-site/plugins/*.jar update-site/features/*.jar update-site/content.jar assets/
+          unzip -p update-site/artifacts.jar artifacts.xml \
+            | sed -E 's:\$\{repoUrl\}/(plugins|features)/:${repoUrl}/:' > artifacts.xml
+          if grep -qE 'repoUrl\}/(plugins|features)/' artifacts.xml || [ "$(grep -c "repoUrl}/\${id}_\${version}.jar" artifacts.xml)" != 2 ]; then
+            echo "::error::artifacts.xml doesn't have the expected rules"
             exit 1
           fi
-          cp -r update-site "pages/$TAG"
-          cd pages
-          touch .nojekyll
-          git add -A
-          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m "Publish $TAG"
-          git push origin gh-pages
+          zip -q assets/artifacts.jar artifacts.xml
       - name: Create the release
         run: |
-          (cd update-site && zip -qr "../sonarlint-eclipse-$TAG.zip" .)
-          gh release create "$TAG" "sonarlint-eclipse-$TAG.zip" --title "$TAG" \
-            --notes "Update site: https://unblu.github.io/sonarlint-eclipse/$TAG/"
+          gh release create "$TAG" assets/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" \
+            --notes "Update site: https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/"

@@ -20,10 +20,10 @@ The fork is based on 13.6.0.95291.
 
 ## Installing
 
-Every version has its own update site, which never changes:
+Every version has its own update site, which never changes. It is the download address of the GitHub release:
 
 ```
-https://unblu.github.io/sonarlint-eclipse/13.6.0.95291-unblu-02/
+https://github.com/unblu/sonarlint-eclipse/releases/download/13.6.0.95291-unblu-03/
 ```
 
 ## Branches and versions
@@ -40,7 +40,7 @@ The workflows of SonarSource only run on their own infrastructure, so `develop` 
 You need Maven 3.9, Java 17 to run it, and a [toolchain](https://maven.apache.org/guides/mini/guide-using-toolchains.html) with the ID `JavaSE-11`.
 
 ```
-mvn verify -DforceContextQualifier=95291-unblu-02
+mvn verify -DforceContextQualifier=95291-unblu-03
 ```
 
 The update site is then in `org.sonarlint.eclipse.site/target/repository`.
@@ -49,9 +49,9 @@ On Windows, `JavaRuntimeUtilsTest.detects_java_executable_on_unix` fails, as it 
 ## Releasing
 
 1. Merge the change into `develop`.
-2. Push a tag with the next version, for example `13.6.0.95291-unblu-03`.
+2. Push a tag with the next version, for example `13.6.0.95291-unblu-04`.
 
-The workflow [`unblu.yml`](.github/workflows/unblu.yml) then builds and tests that version, publishes its update site, and creates the GitHub release.
+The workflow [`unblu.yml`](.github/workflows/unblu.yml) then builds and tests that version, and creates the GitHub release with its update site.
 
 ## Updating to a new release of SonarSource
 
