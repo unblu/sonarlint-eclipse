@@ -19,4 +19,6 @@
          Source files when developing SonarLint integration
       </description>
    </category-def>
+   <!-- Unblu fork: the plug-ins that are not built here. The version has to be the release the fork is based on. -->
+   <repository-reference location="https://eclipse-uc.sonarlint.org/13.6.0.95291" enabled="true"/>
 </site>
