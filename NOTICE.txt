@@ -3,8 +3,6 @@ Copyright (C) SonarSource Sàrl
 All rights reserved.
 mailto:info AT sonarsource DOT com
 
-The Java analyzer bundled with this program is published under the terms of the
-Sonar Source-Available License Version 1, as published by SonarSource Sàrl.
-For more details see https://sonarsource.com/license/ssal/
+This is a modified version by Unblu. The changes are listed in README.md.
 
-Other Sonar analyzers are downloaded when a language is enabled and are not distributed with this program.
+Sonar analyzers are not distributed with this program. In connected mode they are downloaded from the SonarQube server.
