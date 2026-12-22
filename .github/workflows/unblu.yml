@@ -1,0 +1,108 @@
+# Builds the fork, and publishes the update site for a version tag such as 13.6.0.95291-unblu-02:
+#   git tag 13.6.0.95291-unblu-02 && git push origin 13.6.0.95291-unblu-02
+# Every version gets its own folder on the gh-pages branch, which never changes once it is published:
+#   https://unblu.github.io/sonarlint-eclipse/13.6.0.95291-unblu-02/
+# Settings > Pages > Source has to be "Deploy from a branch", gh-pages, / (root).
+name: Unblu
+
+on:
+  push:
+    branches: [develop]
+    tags: ['*-unblu-*']
+  pull_request:
+    branches: [develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Determine the version qualifier
+        id: version
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          version=$(sed -n '/<artifactId>sonarlint-eclipse-parent</,/<version>/s:.*<version>\(.*\)-SNAPSHOT</version>.*:\1:p' pom.xml)
+          base=$(sed -n 's:.*org.sonarlint.eclipse.feature.feature.group" version="\([^"]*\)".*:\1:p' target-platforms/latest-java-11_e424.target)
+          if [ "${base%.*}" != "$version" ] || ! grep -q "eclipse-uc.sonarlint.org/$base\"" org.sonarlint.eclipse.site/category.xml; then
+            echo "::error::pom.xml ($version), the target platform ($base) and category.xml name different Sonar releases"
+            exit 1
+          fi
+          if [ -n "$TAG" ] && ! printf '%s' "$TAG" | grep -Eq "^${base//./\\.}-unblu-[0-9]{2}$"; then
+            echo "::error::$TAG has to be $base-unblu-<two digits>"
+            exit 1
+          fi
+          full=${TAG:-$base-unblu-00-dev}
+          echo "qualifier=${full#"$version".}" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          # the last one runs Maven, the plug-ins are compiled and tested with Java 11
+          java-version: |
+            11
+            17
+          cache: maven
+      - name: Name the Java 11 toolchain the way Tycho looks it up
+        run: |
+          cat > "$RUNNER_TEMP/toolchains.xml" <<EOF
+          <toolchains>
+            <toolchain>
+              <type>jdk</type>
+              <provides><id>JavaSE-11</id><version>11</version></provides>
+              <configuration><jdkHome>$JAVA_HOME_11_X64</jdkHome></configuration>
+            </toolchain>
+          </toolchains>
+          EOF
+      - name: Build and test
+        run: >-
+          xvfb-run --auto-servernum mvn -B -ntp -t "$RUNNER_TEMP/toolchains.xml"
+          "-DforceContextQualifier=${{ steps.version.outputs.qualifier }}" verify
+      - uses: actions/upload-artifact@v4
+        with:
+          name: update-site
+          path: org.sonarlint.eclipse.site/target/repository
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # pushes to gh-pages and creates the release
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: update-site
+          path: update-site
+      - name: Publish into its own folder on gh-pages
+        run: |
+          if git fetch --depth 1 origin gh-pages:gh-pages; then
+            git worktree add pages gh-pages
+          else
+            git worktree add --orphan -b gh-pages pages
+          fi
+          if [ -e "pages/$TAG" ]; then
+            echo "::error::$TAG is already published, published versions never change"
+            exit 1
+          fi
+          cp -r update-site "pages/$TAG"
+          cd pages
+          touch .nojekyll
+          git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m "Publish $TAG"
+          git push origin gh-pages
+      - name: Create the release
+        run: |
+          (cd update-site && zip -qr "../sonarlint-eclipse-$TAG.zip" .)
+          gh release create "$TAG" "sonarlint-eclipse-$TAG.zip" --title "$TAG" \
+            --notes "Update site: https://unblu.github.io/sonarlint-eclipse/$TAG/"

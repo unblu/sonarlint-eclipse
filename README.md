@@ -1,101 +1,65 @@
-<!-- Sonar Marketing hosts these approved brand assets on its Kentico Kontent CDN (assets-eu-01.kc-usercontent.com). Shared URLs are intentional; consult Marketing before replacing them. -->
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://assets-eu-01.kc-usercontent.com/ef593040-b591-0198-9506-ed88b30bc023/a23fc7ba-23f0-489a-829d-ed88c0748521/Sonar_Logo_Dark%20Backgrounds.svg">
-    <img src="https://assets-eu-01.kc-usercontent.com/ef593040-b591-0198-9506-ed88b30bc023/82c13eba-d95c-4bb8-8007-7ce77c14e043/Sonar_Logo_Light%20Backgrounds.svg" alt="Sonar logo" width="400">
-  </picture>
-</p>
+# SonarQube for IDE: Eclipse, patched by Unblu
 
-<!-- sonar-marketing:start -->
-<!-- Marketing maintains this section. For wording changes, consult the relevant Product Marketing Manager (PMM). Repository maintainers review accuracy and merge changes. -->
+This is an unofficial fork of [SonarSource/sonarlint-eclipse](https://github.com/SonarSource/sonarlint-eclipse), which Unblu uses for its own developers.
+SonarSource doesn't support it. If you aren't at Unblu, use the [original](https://docs.sonarsource.com/sonarqube-for-eclipse/).
 
-# SonarQube for IDE: Eclipse
+## Why it exists
 
-SonarQube for IDE brings code quality and security analysis into Eclipse. This repository contains the Eclipse integration; follow the installation instructions below to use it.
+In a workspace with several hundred projects in one Git repository, the job "Synchronizing projects..." of the original used two CPU cores for more than 40 minutes after every start of Eclipse.
+With this fork it takes less than half a minute.
 
-To learn more about Sonar products, visit the [Sonar website](https://www.sonarsource.com/products/sonarqube/ide/).
+## What is different
 
-<!-- sonar-marketing:end -->
+The fork is based on 13.6.0.95291.
 
-Installing and using
---------------------
+- The job that shows the progress of the backend waits for the next update instead of reporting in a loop.
+- All projects of a Git repository share one opened repository and the matched branch. The branch is only matched again when HEAD, the branches on the server, or their local counterparts change.
+- [SLE-1712](https://github.com/SonarSource/sonarlint-eclipse/commit/db6da8918), a fix that SonarSource made after 13.6.0, is included.
+- The Java analyzer isn't included. Projects connected to a SonarQube server use the analyzer of the server.
+- Only the plug-ins `org.sonarlint.eclipse.core` and `org.sonarlint.eclipse.ui` are built here. All others come unchanged from the update site of SonarSource, which this update site refers to.
 
-See https://docs.sonarsource.com/sonarqube-for-eclipse/getting-started/installation/ and https://marketplace.eclipse.org/content/sonarlint
+## Installing
 
-For offline installation and older versions see the update site archive at https://binaries.sonarsource.com/?prefix=SonarLint-for-Eclipse/releases/
+Every version has its own update site, which never changes:
 
-Have Questions or Feedback?
---------------------------
+```
+https://unblu.github.io/sonarlint-eclipse/13.6.0.95291-unblu-02/
+```
 
-For SonarQube for IDE support questions ("How do I?", "I got this error, why?", ...), please first read the [FAQ](https://community.sonarsource.com/t/frequently-asked-questions/7204) and then head to the [SonarSource forum](https://community.sonarsource.com/c/help/sl). There are chances that a question similar to yours has already been answered. 
+## Branches and versions
 
-Be aware that this forum is a community, so the standard pleasantries ("Hi", "Thanks", ...) are expected. And if you don't get an answer to your thread, you should sit on your hands for at least three days before bumping it. Operators are not standing by. :-)
+- `master` is a copy of `master` of the original. Nothing is committed there.
+- `develop` is the default branch. It holds the changes of Unblu on top of a release of the original.
 
+Versions are named `<version of the original>-unblu-<two digits>`. Eclipse compares the last part as text, so the leading zero is needed.
 
-Contributing
-------------
+The workflows of SonarSource only run on their own infrastructure, so `develop` doesn't contain them. Disable them for `master` under **Actions**.
 
-If you would like to see a new feature, please create a new thread in the forum ["Suggest new features"](https://community.sonarsource.com/c/suggestions/features).
+## Building
 
-Please be aware that we are not actively looking for feature contributions. The truth is that it's extremely difficult for someone outside SonarSource to comply with our roadmap and expectations. Therefore, we typically only accept minor cosmetic changes and typo fixes.
+You need Maven 3.9, Java 17 to run it, and a [toolchain](https://maven.apache.org/guides/mini/guide-using-toolchains.html) with the ID `JavaSE-11`.
 
-With that in mind, if you would like to submit a code contribution, please create a pull request for this repository. Please explain your motives to contribute this change: what problem you are trying to fix, what improvement you are trying to make.
+```
+mvn verify -DforceContextQualifier=95291-unblu-02
+```
 
-Make sure that you follow our [code style](https://github.com/SonarSource/sonar-developer-toolset#code-style) and all tests are passing.
+The update site is then in `org.sonarlint.eclipse.site/target/repository`.
+On Windows, `JavaRuntimeUtilsTest.detects_java_executable_on_unix` fails, as it does in the original.
 
-Development setup in Eclipse
-----------------------------
+## Releasing
 
-There are a few requirements for developing next to basic knowledge of Maven, Tycho and Eclipse plug-in development:
-- Eclipse IDE for RCP and RAP Developers (includes m2e, PDE)
-- Eclipse RedDeer (or any forked 4.7.x version) to run ITs
+1. Merge the change into `develop`.
+2. Push a tag with the next version, for example `13.6.0.95291-unblu-03`.
 
-Normally, m2e will automatically suggest to install missing connectors (Tycho configurators, ...) or wants to configure
-missing lifecycle mappings. This can all be done later.
+The workflow [`unblu.yml`](.github/workflows/unblu.yml) then builds and tests that version, publishes its update site, and creates the GitHub release.
 
-1. Run `mvn clean verify -DskipTests` on the command line to fetch artifacts referenced in the parent pom
-2. In Eclipse, import the project root as a Maven project
-3. In Eclipse, import the project root of the ITs as a Maven project and add them to the main project
-4. Open `target-platforms/dev.target` with the target platform editor
-    - Click **Set as Target Platform** (or **Reload Target Platform**) in the top-right corner
+## Updating to a new release of SonarSource
 
-At this point you should be all set.
-Following the explanations [here](https://github.com/trustin/os-maven-plugin) may help.
+1. Merge the release tag of the original into `develop`, for example `git fetch upstream tag 13.7.0.<build> --no-tags`.
+2. Check whether SonarSource fixed the problems. A change that is no longer needed can go.
+3. Set the new version in `target-platforms/latest-java-11_e424.target`, `org.sonarlint.eclipse.site/category.xml`, and this file.
+4. Test it in Eclipse, then release it.
 
-Running
--------
+## License
 
-Open `plugin.xml` of `org.sonarline.eclipse.core` (for example), and see the **Run** and **Debug** buttons in the top-right corner.
-
-Running plugin unit tests
--------------------------
-
-In Eclipse:
-
-1. Create a run configuration by running a test class first with **Run As... / JUnit Plug-in Test**
-
-2. Edit the configuration
-
-    - On the **Test** tab, uncheck **Run in UI thread**
-    - On the **Main** tab, under **Program to Run**, select **Run an application** with value **[No Application] - Headless Mode**
-
-With Maven:
-
-    mvn clean verify
-
-Running ITs
------------
-
-Please see the **README.md** inside the *its* folder!
-
-Adding a dependency
--------------------
-
-We should avoid adding external dependencies, as we want all bundles we provide in our update site to be signed, and we don't want to sign third-party components. Third-party libs should be bundled/shaded into
-our own plugins.
-
-### License
-
-Copyright SonarSource.
-
-Licensed under the [GNU Lesser General Public License, Version 3.0](http://www.gnu.org/licenses/lgpl.txt)
+[LGPL 3](LICENSE.txt), as the original. SonarQube is a trademark of SonarSource.
