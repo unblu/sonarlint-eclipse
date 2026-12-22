@@ -103,10 +103,16 @@ public class BackendProgressJobScheduler {
       monitor.setTaskName(message.get());
       monitor.worked(percentage.get());
 
-      while (!complete.get()) {
-        synchronized (waitMonitor) {
+      synchronized (waitMonitor) {
+        while (!complete.get()) {
           monitor.setTaskName(message.get());
           monitor.worked(percentage.get());
+          try {
+            waitMonitor.wait();
+          } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return Status.CANCEL_STATUS;
+          }
         }
       }
 
