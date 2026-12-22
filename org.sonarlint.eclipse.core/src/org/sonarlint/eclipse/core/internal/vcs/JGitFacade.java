@@ -24,9 +24,12 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.jdt.annotation.Nullable;
@@ -39,9 +42,11 @@ import org.sonarsource.sonarlint.core.client.utils.GitUtils;
 import org.sonarsource.sonarlint.shaded.org.eclipse.jgit.events.ListenerHandle;
 import org.sonarsource.sonarlint.shaded.org.eclipse.jgit.ignore.IgnoreNode;
 import org.sonarsource.sonarlint.shaded.org.eclipse.jgit.lib.Constants;
+import org.sonarsource.sonarlint.shaded.org.eclipse.jgit.lib.ObjectId;
 import org.sonarsource.sonarlint.shaded.org.eclipse.jgit.lib.ObjectLoader;
 import org.sonarsource.sonarlint.shaded.org.eclipse.jgit.lib.Ref;
 import org.sonarsource.sonarlint.shaded.org.eclipse.jgit.lib.Repository;
+import org.sonarsource.sonarlint.shaded.org.eclipse.jgit.lib.RepositoryBuilder;
 import org.sonarsource.sonarlint.shaded.org.eclipse.jgit.revwalk.RevWalk;
 import org.sonarsource.sonarlint.shaded.org.eclipse.jgit.treewalk.TreeWalk;
 import org.sonarsource.sonarlint.shaded.org.eclipse.jgit.treewalk.filter.PathFilter;
@@ -51,6 +56,12 @@ import org.sonarsource.sonarlint.shaded.org.eclipse.jgit.treewalk.filter.PathFil
  */
 public class JGitFacade {
   private static final SonarLintLogger LOG = SonarLintLogger.get();
+
+  /** Opening a repository reads its configuration, refs and pack indexes, so all projects of a repository share one instance */
+  private static final Map<File, Repository> repositoriesByGitDir = new ConcurrentHashMap<>();
+
+  /** Projects of the same repository get the same match as long as neither HEAD nor a candidate branch moves */
+  private static final Map<File, BranchMatch> lastMatchByGitDir = new ConcurrentHashMap<>();
 
   private ListenerHandle listenerHandle;
 
@@ -87,8 +98,52 @@ public class JGitFacade {
 
   public String electBestMatchingBranch(ISonarLintProject project, Set<String> serverCandidateNames, String serverMainBranch) {
     return getRepo(project.getResource())
-      .map(repo -> GitUtils.electBestMatchingServerBranchForCurrentHead(repo, serverCandidateNames, serverMainBranch, new SonarLintUtilsLogOutput()))
+      .map(repo -> electBestMatchingBranch(repo, serverCandidateNames, serverMainBranch))
       .orElse(serverMainBranch);
+  }
+
+  @Nullable
+  private static String electBestMatchingBranch(Repository repo, Set<String> serverCandidateNames, String serverMainBranch) {
+    List<Object> inputs;
+    try {
+      inputs = getMatchInputs(repo, serverCandidateNames, serverMainBranch);
+    } catch (IOException e) {
+      LOG.debug("Unable to read the branches", e);
+      return GitUtils.electBestMatchingServerBranchForCurrentHead(repo, serverCandidateNames, serverMainBranch, new SonarLintUtilsLogOutput());
+    }
+    var lastMatch = lastMatchByGitDir.get(repo.getDirectory());
+    if (lastMatch != null && lastMatch.inputs.equals(inputs)) {
+      return lastMatch.branchName;
+    }
+    var branchName = GitUtils.electBestMatchingServerBranchForCurrentHead(repo, serverCandidateNames, serverMainBranch, new SonarLintUtilsLogOutput());
+    lastMatchByGitDir.put(repo.getDirectory(), new BranchMatch(inputs, branchName));
+    return branchName;
+  }
+
+  /** Everything the elected branch depends on: the branch and commit of HEAD, the server branches and the commits of their local counterparts */
+  private static List<Object> getMatchInputs(Repository repo, Set<String> serverCandidateNames, String serverMainBranch) throws IOException {
+    List<Object> inputs = new ArrayList<>();
+    inputs.add(Optional.ofNullable(repo.getFullBranch()));
+    inputs.add(Optional.ofNullable(repo.resolve(Constants.HEAD)));
+    inputs.add(Optional.ofNullable(serverMainBranch));
+    Map<String, Optional<ObjectId>> commitByServerBranch = new HashMap<>();
+    for (var serverBranchName : serverCandidateNames) {
+      var ref = repo.exactRef(Constants.R_HEADS + Repository.shortenRefName(serverBranchName));
+      commitByServerBranch.put(serverBranchName, Optional.ofNullable(ref).map(Ref::getObjectId));
+    }
+    inputs.add(commitByServerBranch);
+    return inputs;
+  }
+
+  private static class BranchMatch {
+    private final List<Object> inputs;
+    @Nullable
+    private final String branchName;
+
+    private BranchMatch(List<Object> inputs, @Nullable String branchName) {
+      this.inputs = inputs;
+      this.branchName = branchName;
+    }
   }
 
   @Nullable
@@ -113,8 +168,13 @@ public class JGitFacade {
   private static Optional<Repository> getRepo(IResource resource) {
     try {
       var resourceRealPath = new File(resource.getLocationURI()).toPath().toRealPath();
-      var repo = GitUtils.getRepositoryForDir(resourceRealPath, new SonarLintUtilsLogOutput());
-      return repo == null ? Optional.empty() : Optional.of(repo);
+      var gitDir = new RepositoryBuilder().findGitDir(resourceRealPath.toFile()).getGitDir();
+      if (gitDir == null) {
+        LOG.debug("Not inside a Git work tree: " + resourceRealPath);
+        return Optional.empty();
+      }
+      return Optional.ofNullable(repositoriesByGitDir.computeIfAbsent(gitDir,
+        dir -> GitUtils.getRepositoryForDir(resourceRealPath, new SonarLintUtilsLogOutput())));
     } catch (IOException err) {
       LOG.debug("Unable to get real path of resource: " + resource.getName(), err);
     } catch (IllegalStateException err) {
